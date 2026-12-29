@@ -79,6 +79,11 @@ class TapMagento(Tap):
             "store_url", th.StringType, required=True, description="The store url"
         ),
         th.Property(
+            "cost_field",
+            th.StringType,
+            description="Magento product attribute code used for cost by the unified ETL. Defaults to cost.",
+        ),
+        th.Property(
             "throttle_seconds",
             th.NumberType,
             description="Optional delay in seconds between page requests to avoid overloading the source platform. Defaults to 0 (no throttling).",
