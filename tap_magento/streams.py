@@ -12,6 +12,8 @@ from hotglue_singer_sdk import typing as th  # JSON Schema typing helpers
 from hotglue_singer_sdk.exceptions import FatalAPIError, RetriableAPIError
 from urllib3.exceptions import ProtocolError, InvalidChunkLength
 
+from hotglue_singer_sdk.helpers._html import readable_response_text
+
 from tap_magento.client import MagentoStream, handle_backoff
 
 SCHEMAS_DIR = Path(__file__).parent / Path("./schemas")
@@ -281,7 +283,7 @@ class OrdersStream(MagentoStream):
                 yield item
         except Exception:
             #Unable to parse the response. Log and then skip this page.
-            self.logger.warn(f'Could not parse following response. {response.text}. {response.request.url} Skipping...')
+            self.logger.warn(f'Could not parse following response. {readable_response_text(response)}. {response.request.url} Skipping...')
             return []
 
 
@@ -542,7 +544,7 @@ class PricesStream(MagentoStream):
             return page_info["current_page"] + 1
         except Exception as e:
             store = self._active_store_label(response)
-            preview = (response.text or "")[:300]
+            preview = readable_response_text(response)[:300]
             msg = (
                 f"product_prices failed while reading GraphQL pagination for {store}: {e}. "
                 f"Response preview: {preview!r}"
@@ -879,7 +881,7 @@ class PricesStream(MagentoStream):
         2. For visibility 2/4 bulk GraphQL: require a usable page_info object.
         """
         store = self._active_store_label(response)
-        preview = (response.text or "")[:300]
+        preview = readable_response_text(response)[:300]
 
         self._validate_http_status(response, store, preview)
 

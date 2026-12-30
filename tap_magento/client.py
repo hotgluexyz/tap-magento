@@ -11,6 +11,7 @@ from hotglue_singer_sdk.streams import RESTStream
 from hotglue_singer_sdk.exceptions import FatalAPIError, RetriableAPIError
 from hotglue_singer_sdk.authenticators import BearerTokenAuthenticator
 from hotglue_singer_sdk.helpers.jsonpath import extract_jsonpath
+from hotglue_singer_sdk.helpers._html import readable_response_text
 
 from oauthlib.oauth1 import SIGNATURE_HMAC_SHA256
 from requests_oauthlib import OAuth1Session, OAuth1
@@ -18,17 +19,11 @@ from urllib3.exceptions import ProtocolError, InvalidChunkLength
 import time
 from pendulum import parse
 import copy
-from bs4 import BeautifulSoup
 
 import singer
 from singer import StateMessage
 from dateutil.relativedelta import relativedelta
 from datetime import timezone
-
-def extract_text_from_html(content: str) -> str:
-    soup = BeautifulSoup(content, 'html.parser')
-    text = '- '.join(soup.stripped_strings)
-    return text
 
 
 # Total backoff budget for HTTP 429
@@ -511,7 +506,9 @@ class MagentoStream(RESTStream):
                 # If 404, adjust the search to later dates
                 lower_bound = mid_date + 1
             else:
-                raise Exception(f"Failed while calculating start_date. Unexpected status code: {res.text}")
+                raise Exception(
+                    f"Failed while calculating start_date. Unexpected status code: {readable_response_text(res)}"
+                )
 
         return datetime.fromtimestamp(lower_bound).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -524,13 +521,13 @@ class MagentoStream(RESTStream):
         if "nonce" in message:
             raise RetriableAPIError(
                 f"Retryable OAuth nonce reuse detected for path: {self.path}. "
-                f"Response: {response.text}"
+                f"Response: {readable_response_text(response)}"
             )
         # preserve existing behavior for other 401s
         msg = (
             f"{response.status_code} Client Error: "
             f"{response.reason} for path: {self.path}"
-            f" with text:{response.text} "
+            f" with text:{readable_response_text(response)} "
         )
         raise FatalAPIError(msg)
 
@@ -569,7 +566,7 @@ class MagentoStream(RESTStream):
                     self.error_message = response_json.get("message")
                     self.binary_search = True
                     if not self.new_start_date:
-                        self.logger.info("Response status code: {} with response {} - Calculating new start_date".format(response.status_code, response.text))
+                        self.logger.info("Response status code: {} with response {} - Calculating new start_date".format(response.status_code, readable_response_text(response)))
                         self.new_start_date = self.get_start_date()
                     else:
                         # get the greates date, either fetched records latest rep_key or new_start_date
@@ -579,16 +576,16 @@ class MagentoStream(RESTStream):
                         greatest_date = greatest_date + timedelta(days=1)
                         self.new_start_date = greatest_date.strftime("%Y-%m-%d+%H:%M:%S")
                 else:
-                    raise FatalAPIError(f"Error {response.status_code} from {response.url}, response: {response.text}")
+                    raise FatalAPIError(f"Error {response.status_code} from {response.url}, response: {readable_response_text(response)}")
             except JSONDecodeError:
                 msg = (
                     f"Received non-JSON response from {self.path}. "
-                    f"Content preview: {response.text}"
+                    f"Content preview: {readable_response_text(response)}"
                 )
                 raise FatalAPIError(msg)
 
         elif response.status_code == 503:
-            msg = f"This store is possibly going maintenance mode: {self.path}, {response.request.url}. Content {response.text}"
+            msg = f"This store is possibly going maintenance mode: {self.path}, {response.request.url}. Content {readable_response_text(response)}"
             self.logger.info(msg)
             raise RetriableAPIError(msg)
         elif response.status_code == 504:
@@ -600,15 +597,14 @@ class MagentoStream(RESTStream):
             )
         # Cloudflare 502 is a temporary error, so we should not raise a fatal error but rather retry
         elif response.status_code == 403 or ("cf-error-details" in response.text and response.status_code != 502):
-            resp_text = extract_text_from_html(response.text)
-            raise FatalAPIError(resp_text)
+            raise FatalAPIError(readable_response_text(response))
         elif response.status_code == 401:
             self._handle_401_response(response)
         elif 400 <= response.status_code < 500:
             msg = (
                 f"{response.status_code} Client Error: "
                 f"{response.reason} for path: {self.path}"
-                f" with text:{response.text} "
+                f" with text:{readable_response_text(response)} "
             )
             raise FatalAPIError(msg)
 
@@ -616,7 +612,7 @@ class MagentoStream(RESTStream):
             msg = (
                 f"{response.status_code} Server Error: "
                 f"{response.reason} for path: {self.path}"
-                f" with text:{response.text} "
+                f" with text:{readable_response_text(response)} "
             )
             if response.status_code == 500:
                 if self.retries_500_status > 3 and self.current_page:
